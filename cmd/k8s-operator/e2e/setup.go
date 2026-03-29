@@ -41,6 +41,7 @@ import (
 	"helm.sh/helm/v3/pkg/release"
 	"helm.sh/helm/v3/pkg/storage/driver"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/rest"
@@ -262,7 +263,7 @@ func runTests(m *testing.M) (int, error) {
 		tsClient.BaseURL = "http://localhost:31544"
 
 		// Set ACLS and create Oauth client for primary tailnet
-		req, _ := http.NewRequest("POST", tsClient.BuildTailnetURL("acl"), bytes.NewReader(requiredACLs))
+		req, _ := http.NewRequestWithContext(ctx, "POST", tsClient.BuildTailnetURL("acl"), bytes.NewReader(requiredACLs))
 		resp, err := tsClient.Do(req)
 		if err != nil {
 			return 0, fmt.Errorf("failed to set ACLs: %w", err)
@@ -272,7 +273,6 @@ func runTests(m *testing.M) (int, error) {
 			b, _ := io.ReadAll(resp.Body)
 			return 0, fmt.Errorf("HTTP %d setting ACLs: %s", resp.StatusCode, string(b))
 		}
-		logger.Infof("ACLs configured")
 		logger.Info("set ACLs for primary tailnet")
 		reqBody, err := json.Marshal(map[string]any{
 			"keyType":     "client",
@@ -283,7 +283,7 @@ func runTests(m *testing.M) (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("failed to marshal OAuth client creation request: %w", err)
 		}
-		req, _ = http.NewRequest("POST", tsClient.BuildTailnetURL("keys"), bytes.NewReader(reqBody))
+		req, _ = http.NewRequestWithContext(ctx, "POST", tsClient.BuildTailnetURL("keys"), bytes.NewReader(reqBody))
 		resp, err = tsClient.Do(req)
 		if err != nil {
 			return 0, fmt.Errorf("failed to create OAuth client: %w", err)
@@ -324,7 +324,7 @@ func runTests(m *testing.M) (int, error) {
 		logger.Infof("OAUTH_CLIENT_SECRET=%s", secondClientSecret)
 
 		// Set ACLs for second tailnet.
-		req, _ = http.NewRequest("POST", secondTSClient.BuildTailnetURL("acl"), bytes.NewReader(requiredACLs))
+		req, _ = http.NewRequestWithContext(ctx, "POST", secondTSClient.BuildTailnetURL("acl"), bytes.NewReader(requiredACLs))
 		resp, err = secondTSClient.Do(req)
 		if err != nil {
 			return 0, fmt.Errorf("failed to set ACLs: %w", err)
@@ -342,7 +342,7 @@ func runTests(m *testing.M) (int, error) {
 			],
 			"tags": ["tag:k8s-operator"]
 		}`)
-		req, _ = http.NewRequest("PUT", secondTSClient.BuildTailnetURL("keys", secondClientID), bytes.NewReader(reqbody))
+		req, _ = http.NewRequestWithContext(ctx, "PUT", secondTSClient.BuildTailnetURL("keys", secondClientID), bytes.NewReader(reqbody))
 		resp, err = secondTSClient.Do(req)
 		if err != nil {
 			return 0, fmt.Errorf("failed to set oauth scopes: %w", err)
@@ -355,7 +355,7 @@ func runTests(m *testing.M) (int, error) {
 		logger.Infof("Oauth scopes configured")
 
 		// Set HTTPS on second Tailnet
-		req, _ = http.NewRequest("PATCH", "http://localhost:31544/api/v2/tailnet/-/settings", bytes.NewBuffer([]byte(`{"httpsEnabled": true}`)))
+		req, _ = http.NewRequestWithContext(ctx, "PATCH", secondTSClient.BuildTailnetURL("settings"), bytes.NewBuffer([]byte(`{"httpsEnabled": true}`)))
 		resp, err = secondTSClient.Do(req)
 		if err != nil {
 			return 0, fmt.Errorf("failed to enable HTTPS: %w", err)
@@ -391,7 +391,6 @@ func runTests(m *testing.M) (int, error) {
 		// An access token will last for an hour which is plenty of time for
 		// the tests to run. No need for token refresh logic.
 		tsClient = tailscale.NewClient("-", tailscale.APIKey(tk.AccessToken))
-		// tsClient.BaseURL = "http://localhost:31544"
 
 		secondClientSecret = os.Getenv("SECOND_TS_API_CLIENT_SECRET")
 		if secondClientSecret == "" {
@@ -579,6 +578,53 @@ func runTests(m *testing.M) (int, error) {
 		return 0, err
 	}
 	defer secondTNClient.Close()
+
+	// Create the tailnet Secret in the tailscale namespace.
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "second-tailnet-credentials",
+			Namespace: "tailscale",
+		},
+		Data: map[string][]byte{
+			"client_id":     []byte(secondClientID),
+			"client_secret": []byte(secondClientSecret),
+		},
+	}
+	err = kubeClient.Create(ctx, secret)
+	if err != nil {
+		if apierrors.IsAlreadyExists(err) {
+			if updateErr := kubeClient.Update(ctx, secret); updateErr != nil {
+				return 0, fmt.Errorf("failed to update second-tailnet-credentials secret: %w", updateErr)
+			}
+		} else {
+			return 0, fmt.Errorf("failed to create second-tailnet-credentials secret: %w", err)
+		}
+	}
+	defer kubeClient.Delete(context.Background(), secret)
+
+	// Create the Tailnet resource.
+	tn := &tsapi.Tailnet{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "second-tailnet",
+		},
+		Spec: tsapi.TailnetSpec{
+			LoginURL: clusterLoginServer,
+			Credentials: tsapi.TailnetCredentials{
+				SecretName: "second-tailnet-credentials",
+			},
+		},
+	}
+	err = kubeClient.Create(ctx, tn)
+	if err != nil {
+		if apierrors.IsAlreadyExists(err) {
+			if updateErr := kubeClient.Update(ctx, tn); updateErr != nil {
+				return 0, fmt.Errorf("failed to update second-tailnet resource: %w", updateErr)
+			}
+		} else {
+			return 0, fmt.Errorf("failed to create second-tailnet resource: %w", err)
+		}
+	}
+	defer kubeClient.Delete(context.Background(), tn)
 
 	return m.Run(), nil
 }

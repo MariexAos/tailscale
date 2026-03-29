@@ -5,17 +5,14 @@ package e2e
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	tsapi "tailscale.com/k8s-operator/apis/v1alpha1"
 	"tailscale.com/tstest"
@@ -28,70 +25,9 @@ func TestMultiTailnet(t *testing.T) {
 	if tnClient == nil || secondTSClient == nil {
 		t.Skip("TestMultiTailnet requires a working tailnet client for a primary and second tailnet")
 	}
-	//TODO:  move this to setup? and remove log lines.
-	t.Log(secondClientID)
-	t.Log(secondClientSecret)
-
-	// Create the tailnet Secret in the tailscale namespace.
-	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "second-tailnet-credentials",
-			Namespace: "tailscale",
-		},
-		Data: map[string][]byte{
-			"client_id":     []byte(secondClientID),
-			"client_secret": []byte(secondClientSecret),
-		},
-	}
-	createAndCleanup(t, kubeClient, secret)
-
-	// Create the Tailnet resource.
-	tn := &tsapi.Tailnet{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "second-tailnet",
-		},
-		Spec: tsapi.TailnetSpec{
-			LoginURL: clusterLoginServer,
-			Credentials: tsapi.TailnetCredentials{
-				SecretName: "second-tailnet-credentials",
-			},
-		},
-	}
-	createAndCleanup(t, kubeClient, tn)
 
 	// Apply nginx Deployment and Service.
-	createAndCleanup(t, kubeClient, &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "nginx",
-			Namespace: "default",
-			Labels: map[string]string{
-				"app.kubernetes.io/name": "nginx",
-			},
-		},
-		Spec: appsv1.DeploymentSpec{
-			Replicas: new(int32(1)),
-			Selector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{
-					"app.kubernetes.io/name": "nginx",
-				},
-			},
-			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{
-					Labels: map[string]string{
-						"app.kubernetes.io/name": "nginx",
-					},
-				},
-				Spec: corev1.PodSpec{
-					Containers: []corev1.Container{
-						{
-							Name:  "nginx",
-							Image: "nginx",
-						},
-					},
-				},
-			},
-		},
-	})
+	createAndCleanup(t, kubeClient, nginxDeployment("default", "nginx"))
 	createAndCleanup(t, kubeClient, &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "nginx",
@@ -175,31 +111,11 @@ func TestMultiTailnet(t *testing.T) {
 	}
 	createAndCleanup(t, kubeClient, ingress)
 
-	var hostname string
-	if err := tstest.WaitFor(3*time.Minute, func() error {
-		ing := &networkingv1.Ingress{}
-		if err := kubeClient.Get(t.Context(), client.ObjectKey{
-			Namespace: "default", Name: "second-tailnet",
-		}, ing); err != nil {
-			return err
-		}
-		if len(ing.Status.LoadBalancer.Ingress) == 0 ||
-			ing.Status.LoadBalancer.Ingress[0].Hostname == "" {
-			return fmt.Errorf("Ingress not ready yet")
-		}
-		t.Logf("Ingress hostname: %s", ing.Status.LoadBalancer.Ingress[0].Hostname)
-		hostname = ing.Status.LoadBalancer.Ingress[0].Hostname
-		return nil
-	}); err != nil {
-		t.Fatalf("Ingress never got a hostname: %v", err)
+	hostname, err := waitForIngressHostname(t, "default", "second-tailnet")
+	if err != nil {
+		t.Fatalf("error waiting for Ingress hostname: %v", err)
 	}
-
-	httpClient := &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{RootCAs: testCAs},
-			DialContext:     secondTNClient.Dial,
-		},
-	}
+	httpClient := tailnetHTTPSClient(secondTNClient)
 
 	var resp *http.Response
 	if err := tstest.WaitFor(time.Minute, func() error {
@@ -215,9 +131,8 @@ func TestMultiTailnet(t *testing.T) {
 		t.Fatalf("error trying to reach Ingress: %v", err)
 	}
 
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("unexpected status: %v", resp.StatusCode)
 	}
-
-	// TODO: cleanup second tailnet
 }
