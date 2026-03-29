@@ -4,7 +4,10 @@
 package e2e
 
 import (
+	"context"
+	"crypto/tls"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -16,6 +19,7 @@ import (
 
 	tsapi "tailscale.com/k8s-operator/apis/v1alpha1"
 	"tailscale.com/tstest"
+	"tailscale.com/util/httpm"
 )
 
 // TestMultiTailnet verifies that ProxyGroup resources are created in the correct Tailnet,
@@ -94,6 +98,9 @@ func TestMultiTailnet(t *testing.T) {
 			Namespace: "default",
 		},
 		Spec: corev1.ServiceSpec{
+			Selector: map[string]string{
+				"app.kubernetes.io/name": "nginx",
+			},
 			Ports: []corev1.ServicePort{
 				{
 					Name: "http",
@@ -168,7 +175,8 @@ func TestMultiTailnet(t *testing.T) {
 	}
 	createAndCleanup(t, kubeClient, ingress)
 
-	if err := tstest.WaitFor(5*time.Minute, func() error {
+	var hostname string
+	if err := tstest.WaitFor(3*time.Minute, func() error {
 		ing := &networkingv1.Ingress{}
 		if err := kubeClient.Get(t.Context(), client.ObjectKey{
 			Namespace: "default", Name: "second-tailnet",
@@ -180,9 +188,35 @@ func TestMultiTailnet(t *testing.T) {
 			return fmt.Errorf("Ingress not ready yet")
 		}
 		t.Logf("Ingress hostname: %s", ing.Status.LoadBalancer.Ingress[0].Hostname)
+		hostname = ing.Status.LoadBalancer.Ingress[0].Hostname
 		return nil
 	}); err != nil {
 		t.Fatalf("Ingress never got a hostname: %v", err)
+	}
+
+	httpClient := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: testCAs},
+			DialContext:     secondTNClient.Dial,
+		},
+	}
+
+	var resp *http.Response
+	if err := tstest.WaitFor(time.Minute, func() error {
+		req, err := http.NewRequest(httpm.GET, fmt.Sprintf("https://%s:443", hostname), nil)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		resp, err = httpClient.Do(req.WithContext(ctx))
+		return err
+	}); err != nil {
+		t.Fatalf("error trying to reach Ingress: %v", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status: %v", resp.StatusCode)
 	}
 
 	// TODO: cleanup second tailnet

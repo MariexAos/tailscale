@@ -74,7 +74,8 @@ var (
 	secondTSClient     *tailscale.Client // For API calls to the secondary tailnet (_second_tailnet).
 	secondClientID     string            // OAuth client_id for second tailnet.
 	secondClientSecret string            // OAuth client_secret for second tailnet.
-	tnClient           *tsnet.Server     // For testing real tailnet traffic.
+	tnClient           *tsnet.Server     // For testing real tailnet trafficon primary tailnet.
+	secondTNClient     *tsnet.Server     // For testing real tailnet traffic on second tailnet.
 	restCfg            *rest.Config      // For constructing a client-go client if necessary.
 	kubeClient         client.WithWatch  // For k8s API calls.
 	clusterLoginServer string
@@ -392,30 +393,29 @@ func runTests(m *testing.M) (int, error) {
 		tsClient = tailscale.NewClient("-", tailscale.APIKey(tk.AccessToken))
 		// tsClient.BaseURL = "http://localhost:31544"
 
-		// secondClientSecret = os.Getenv("SECOND_TS_API_CLIENT_SECRET")
-		// if clientSecret == "" {
-		// 	return 0, fmt.Errorf("must use --devcontrol or set TS_API_CLIENT_SECRET to an OAuth client suitable for the operator")
-		// }
-		// // Format is "tskey-client-<id>-<random>".
-		// parts = strings.Split(clientSecret, "-")
-		// if len(parts) != 4 {
-		// 	return 0, fmt.Errorf("SECOND_TS_API_CLIENT_SECRET is not valid")
-		// }
-		// secondClientID = parts[2]
-		// secondCredentials := clientcredentials.Config{
-		// 	ClientID:     secondClientID,
-		// 	ClientSecret: secondClientSecret,
-		// 	TokenURL:     fmt.Sprintf("%s/api/v2/oauth/token", ipn.DefaultControlURL),
-		// 	Scopes:       []string{"auth_keys"},
-		// }
-		// secondTk, err := secondCredentials.Token(ctx)
-		// if err != nil {
-		// 	return 0, fmt.Errorf("failed to get OAuth token: %w", err)
-		// }
-		// // An access token will last for an hour which is plenty of time for
-		// // the tests to run. No need for token refresh logic.
-		// secondTSClient = tailscale.NewClient("-", tailscale.APIKey(secondTk.AccessToken))
-		// secondTSClient.BaseURL = "http://localhost:31544"
+		secondClientSecret = os.Getenv("SECOND_TS_API_CLIENT_SECRET")
+		if secondClientSecret == "" {
+			return 0, fmt.Errorf("must use --devcontrol or set SECOND_TS_API_CLIENT_SECRET to an OAuth client suitable for the operator")
+		}
+		// Format is "tskey-client-<id>-<random>".
+		parts = strings.Split(secondClientSecret, "-")
+		if len(parts) != 4 {
+			return 0, fmt.Errorf("SECOND_TS_API_CLIENT_SECRET is not valid")
+		}
+		secondClientID = parts[2]
+		secondCredentials := clientcredentials.Config{
+			ClientID:     secondClientID,
+			ClientSecret: secondClientSecret,
+			TokenURL:     fmt.Sprintf("%s/api/v2/oauth/token", ipn.DefaultControlURL),
+			Scopes:       []string{"auth_keys"},
+		}
+		secondTk, err := secondCredentials.Token(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("failed to get OAuth token: %w", err)
+		}
+		// An access token will last for an hour which is plenty of time for
+		// the tests to run. No need for token refresh logic.
+		secondTSClient = tailscale.NewClient("-", tailscale.APIKey(secondTk.AccessToken))
 	}
 
 	var ossTag string
@@ -548,6 +548,12 @@ func runTests(m *testing.M) (int, error) {
 	}
 	defer tsClient.DeleteKey(context.Background(), authKeyMeta.ID)
 
+	secondauthKey, secondauthKeyMeta, err := secondTSClient.CreateKey(ctx, caps)
+	if err != nil {
+		return 0, err
+	}
+	defer secondTSClient.DeleteKey(context.Background(), secondauthKeyMeta.ID)
+
 	tnClient = &tsnet.Server{
 		ControlURL: tsClient.BaseURL,
 		Hostname:   "test-proxy",
@@ -560,6 +566,19 @@ func runTests(m *testing.M) (int, error) {
 		return 0, err
 	}
 	defer tnClient.Close()
+
+	secondTNClient = &tsnet.Server{
+		ControlURL: secondTSClient.BaseURL,
+		Hostname:   "test-proxy",
+		Ephemeral:  true,
+		Store:      &mem.Store{},
+		AuthKey:    secondauthKey,
+	}
+	_, err = secondTNClient.Up(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer secondTNClient.Close()
 
 	return m.Run(), nil
 }
