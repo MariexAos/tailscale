@@ -367,7 +367,6 @@ func runTests(m *testing.M) (int, error) {
 		logger.Infof("HTTPS settings configured")
 
 	} else {
-		// TODO: set up a tailscale client for the second tailnet
 		clientSecret = os.Getenv("TS_API_CLIENT_SECRET")
 		if clientSecret == "" {
 			return 0, fmt.Errorf("must use --devcontrol or set TS_API_CLIENT_SECRET to an OAuth client suitable for the operator")
@@ -391,6 +390,32 @@ func runTests(m *testing.M) (int, error) {
 		// An access token will last for an hour which is plenty of time for
 		// the tests to run. No need for token refresh logic.
 		tsClient = tailscale.NewClient("-", tailscale.APIKey(tk.AccessToken))
+		// tsClient.BaseURL = "http://localhost:31544"
+
+		// secondClientSecret = os.Getenv("SECOND_TS_API_CLIENT_SECRET")
+		// if clientSecret == "" {
+		// 	return 0, fmt.Errorf("must use --devcontrol or set TS_API_CLIENT_SECRET to an OAuth client suitable for the operator")
+		// }
+		// // Format is "tskey-client-<id>-<random>".
+		// parts = strings.Split(clientSecret, "-")
+		// if len(parts) != 4 {
+		// 	return 0, fmt.Errorf("SECOND_TS_API_CLIENT_SECRET is not valid")
+		// }
+		// secondClientID = parts[2]
+		// secondCredentials := clientcredentials.Config{
+		// 	ClientID:     secondClientID,
+		// 	ClientSecret: secondClientSecret,
+		// 	TokenURL:     fmt.Sprintf("%s/api/v2/oauth/token", ipn.DefaultControlURL),
+		// 	Scopes:       []string{"auth_keys"},
+		// }
+		// secondTk, err := secondCredentials.Token(ctx)
+		// if err != nil {
+		// 	return 0, fmt.Errorf("failed to get OAuth token: %w", err)
+		// }
+		// // An access token will last for an hour which is plenty of time for
+		// // the tests to run. No need for token refresh logic.
+		// secondTSClient = tailscale.NewClient("-", tailscale.APIKey(secondTk.AccessToken))
+		// secondTSClient.BaseURL = "http://localhost:31544"
 	}
 
 	var ossTag string
@@ -639,7 +664,6 @@ func applyDefaultProxyClass(ctx context.Context, logger *zap.SugaredLogger, cl c
 			},
 		},
 	}
-
 	owner := client.FieldOwner("k8s-test")
 	if err := cl.Patch(ctx, pc, client.Apply, owner); err != nil {
 		return fmt.Errorf("failed to apply default ProxyClass: %w", err)

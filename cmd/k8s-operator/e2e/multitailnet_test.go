@@ -24,7 +24,7 @@ func TestMultiTailnet(t *testing.T) {
 	if tnClient == nil || secondTSClient == nil {
 		t.Skip("TestMultiTailnet requires a working tailnet client for a primary and second tailnet")
 	}
-
+	//TODO:  move this to setup? and remove log lines.
 	t.Log(secondClientID)
 	t.Log(secondClientSecret)
 
