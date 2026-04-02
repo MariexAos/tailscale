@@ -263,116 +263,45 @@ func runTests(m *testing.M) (int, error) {
 		tsClient.BaseURL = "http://localhost:31544"
 
 		// Set ACLS and create Oauth client for primary tailnet
-		req, _ := http.NewRequestWithContext(ctx, "POST", tsClient.BuildTailnetURL("acl"), bytes.NewReader(requiredACLs))
-		resp, err := tsClient.Do(req)
+		err = setACLs(ctx, tsClient)
 		if err != nil {
-			return 0, fmt.Errorf("failed to set ACLs: %w", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			b, _ := io.ReadAll(resp.Body)
-			return 0, fmt.Errorf("HTTP %d setting ACLs: %s", resp.StatusCode, string(b))
+			return 0, err
 		}
 		logger.Info("set ACLs for primary tailnet")
-		reqBody, err := json.Marshal(map[string]any{
-			"keyType":     "client",
-			"scopes":      []string{"auth_keys", "devices:core", "services"},
-			"tags":        []string{"tag:k8s-operator"},
-			"description": "k8s-operator client for e2e tests",
-		})
-		if err != nil {
-			return 0, fmt.Errorf("failed to marshal OAuth client creation request: %w", err)
-		}
-		req, _ = http.NewRequestWithContext(ctx, "POST", tsClient.BuildTailnetURL("keys"), bytes.NewReader(reqBody))
-		resp, err = tsClient.Do(req)
-		if err != nil {
-			return 0, fmt.Errorf("failed to create OAuth client: %w", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			b, _ := io.ReadAll(resp.Body)
-			return 0, fmt.Errorf("HTTP %d creating OAuth client: %s", resp.StatusCode, string(b))
-		}
-		var key struct {
-			ID  string `json:"id"`
-			Key string `json:"key"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&key); err != nil {
-			return 0, fmt.Errorf("failed to decode OAuth client creation response: %w", err)
-		}
-		clientID = key.ID
-		clientSecret = key.Key
+		clientID, clientSecret, err = createOauthCreds(ctx, tsClient)
 		logger.Info("set Oauth credentials for primary tailnet")
 
 		// Create second tailnet. The bootstrap credentials returned have all permissions-
-		// they are used only to create an OAuth client for the k8s-operator
-		bootstrapID, bootstrapSecret, err := createTailnet(ctx, tsClient)
+		// they are used only to create an OAuth client for the k8s-operator.
+		bootstrapSecret, err := createTailnet(ctx, tsClient)
 		if err != nil {
 			return 0, fmt.Errorf("failed to create second tailnet: %w", err)
 		}
-		bootstrapClient, err := oauthTSClient(ctx, "http://localhost:31544", bootstrapID, bootstrapSecret)
+		bootstrapClient, err := oauthTSClient(ctx, "http://localhost:31544", bootstrapSecret)
 		if err != nil {
 			return 0, fmt.Errorf("failed to set up bootstrap client for second tailnet: %w", err)
 		}
+
 		// Set HTTPS on second tailnet.
-		req, _ = http.NewRequestWithContext(ctx, http.MethodPatch, bootstrapClient.BuildTailnetURL("settings"),
-			bytes.NewBufferString(`{"httpsEnabled": true}`))
-		resp, err = bootstrapClient.Do(req)
+		err = setHTTPSForTailnet(ctx, bootstrapClient)
 		if err != nil {
-			return 0, fmt.Errorf("failed to enable HTTPS: %w", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			b, _ := io.ReadAll(resp.Body)
-			return 0, fmt.Errorf("HTTP %d enabling HTTPS: %s", resp.StatusCode, string(b))
+			return 0, err
 		}
 		logger.Info("HTTPS settings configured for second tailnet")
+
 		// Set ACLs for second tailnet.
-		req, _ = http.NewRequestWithContext(ctx, http.MethodPost, bootstrapClient.BuildTailnetURL("acl"), bytes.NewReader(requiredACLs))
-		resp, err = bootstrapClient.Do(req)
+		err = setACLs(ctx, bootstrapClient)
 		if err != nil {
-			return 0, fmt.Errorf("failed to set ACLs: %w", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			b, _ := io.ReadAll(resp.Body)
-			return 0, fmt.Errorf("HTTP %d setting ACLs: %s", resp.StatusCode, string(b))
+			return 0, err
 		}
 		logger.Info("set ACLs for second tailnet")
 
 		// Create an OAuth client for the second tailnet with the same
 		// scopes and tag as the primary tailnet's k8s-operator.
-		reqBody, err = json.Marshal(map[string]any{
-			"keyType":     "client",
-			"scopes":      []string{"auth_keys", "devices:core", "services"},
-			"tags":        []string{"tag:k8s-operator"},
-			"description": "k8s-operator client for e2e tests",
-		})
-		if err != nil {
-			return 0, fmt.Errorf("failed to marshal OAuth client creation request: %w", err)
-		}
-		req, _ = http.NewRequestWithContext(ctx, http.MethodPost, bootstrapClient.BuildTailnetURL("keys"), bytes.NewReader(reqBody))
-		resp, err = bootstrapClient.Do(req)
-		if err != nil {
-			return 0, fmt.Errorf("failed to create OAuth client for second tailnet: %w", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			b, _ := io.ReadAll(resp.Body)
-			return 0, fmt.Errorf("HTTP %d creating OAuth client for second tailnet: %s", resp.StatusCode, string(b))
-		}
-		var secondKey struct {
-			ID  string `json:"id"`
-			Key string `json:"key"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&secondKey); err != nil {
-			return 0, fmt.Errorf("failed to decode OAuth client creation response: %w", err)
-		}
-		secondClientID = secondKey.ID
-		secondClientSecret = secondKey.Key
+		secondClientID, secondClientSecret, err = createOauthCreds(ctx, bootstrapClient)
 		logger.Info("set OAuth credentials for second tailnet")
 
-		secondTSClient, err = oauthTSClient(ctx, "http://localhost:31544", secondClientID, secondClientSecret)
+		secondTSClient, err = oauthTSClient(ctx, "http://localhost:31544", secondClientSecret)
 		if err != nil {
 			return 0, fmt.Errorf("failed to set up second tailnet client: %w", err)
 		}
@@ -382,31 +311,30 @@ func runTests(m *testing.M) (int, error) {
 		if clientSecret == "" {
 			return 0, fmt.Errorf("must use --devcontrol or set TS_API_CLIENT_SECRET to an OAuth client suitable for the operator")
 		}
-		// Format is "tskey-client-<id>-<random>".
+		// TODO: remove duplication
 		parts := strings.Split(clientSecret, "-")
 		if len(parts) != 4 {
 			return 0, fmt.Errorf("TS_API_CLIENT_SECRET is not valid")
 		}
 		clientID = parts[2]
-		tsClient, err = oauthTSClient(ctx, ipn.DefaultControlURL, clientID, clientSecret)
+		tsClient, err = oauthTSClient(ctx, ipn.DefaultControlURL, clientSecret)
 		if err != nil {
 			return 0, fmt.Errorf("failed to set up primary tailnet client: %w", err)
 		}
-
 		secondClientSecret = os.Getenv("SECOND_TS_API_CLIENT_SECRET")
 		if secondClientSecret == "" {
 			return 0, fmt.Errorf("must use --devcontrol or set SECOND_TS_API_CLIENT_SECRET to an OAuth client suitable for the operator")
 		}
-		// Format is "tskey-client-<id>-<random>".
 		parts = strings.Split(secondClientSecret, "-")
 		if len(parts) != 4 {
 			return 0, fmt.Errorf("SECOND_TS_API_CLIENT_SECRET is not valid")
 		}
 		secondClientID = parts[2]
-		secondTSClient, err = oauthTSClient(ctx, ipn.DefaultControlURL, secondClientID, secondClientSecret)
+		secondTSClient, err = oauthTSClient(ctx, ipn.DefaultControlURL, secondClientSecret)
 		if err != nil {
 			return 0, fmt.Errorf("failed to set up second tailnet client: %w", err)
 		}
+
 	}
 
 	var ossTag string
@@ -619,6 +547,65 @@ func runTests(m *testing.M) (int, error) {
 	defer kubeClient.Delete(context.Background(), tn)
 
 	return m.Run(), nil
+}
+
+func setHTTPSForTailnet(ctx context.Context, client *tailscale.Client) error {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPatch, client.BuildTailnetURL("settings"),
+		bytes.NewBufferString(`{"httpsEnabled": true}`))
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to enable HTTPS: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("HTTP %d enabling HTTPS: %s", resp.StatusCode, string(b))
+	}
+	return nil
+}
+
+func setACLs(ctx context.Context, client *tailscale.Client) error {
+	req, _ := http.NewRequestWithContext(ctx, "POST", tsClient.BuildTailnetURL("acl"), bytes.NewReader(requiredACLs))
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to set ACLs: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("HTTP %d setting ACLs: %s", resp.StatusCode, string(b))
+	}
+	return nil
+}
+
+func createOauthCreds(ctx context.Context, client *tailscale.Client) (string, string, error) {
+	reqBody, err := json.Marshal(map[string]any{
+		"keyType":     "client",
+		"scopes":      []string{"auth_keys", "devices:core", "services"},
+		"tags":        []string{"tag:k8s-operator"},
+		"description": "k8s-operator client for e2e tests",
+	})
+	if err != nil {
+		return "", "", fmt.Errorf("failed to marshal OAuth client creation request: %w", err)
+	}
+	req, _ := http.NewRequestWithContext(ctx, "POST", client.BuildTailnetURL("keys"), bytes.NewReader(reqBody))
+	resp, err := tsClient.Do(req)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to create OAuth client: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		return "", "", fmt.Errorf("HTTP %d creating OAuth client: %s", resp.StatusCode, string(b))
+	}
+	var key struct {
+		ID  string `json:"id"`
+		Key string `json:"key"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&key); err != nil {
+		return "", "", fmt.Errorf("failed to decode OAuth client creation response: %w", err)
+	}
+	return key.ID, key.Key, nil
 }
 
 func upgraderOrInstaller(cfg *action.Configuration, releaseName string) helmInstallerFunc {
@@ -878,25 +865,25 @@ func buildImage(ctx context.Context, dir, repo, target, tag string, extraCACerts
 	return nil
 }
 
-func createTailnet(ctx context.Context, cl *tailscale.Client) (clientID, clientSecret string, err error) {
+func createTailnet(ctx context.Context, cl *tailscale.Client) (clientSecret string, err error) {
 	tailnetName := fmt.Sprintf("second-tailnet-%d", time.Now().Unix())
 	body, err := json.Marshal(map[string]any{"displayName": tailnetName})
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		cl.BaseURL+"/api/v2/organizations/-/tailnets", bytes.NewBuffer(body))
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	resp, err := cl.Do(req)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(resp.Body)
-		return "", "", fmt.Errorf("HTTP %d creating tailnet: %s", resp.StatusCode, string(b))
+		return "", fmt.Errorf("HTTP %d creating tailnet: %s", resp.StatusCode, string(b))
 	}
 	var result struct {
 		OauthClient struct {
@@ -905,15 +892,20 @@ func createTailnet(ctx context.Context, cl *tailscale.Client) (clientID, clientS
 		} `json:"oauthClient"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", "", fmt.Errorf("failed to decode response: %w", err)
+		return "", fmt.Errorf("failed to decode response: %w", err)
 	}
-	return result.OauthClient.ID, result.OauthClient.Secret, nil
+	return result.OauthClient.Secret, nil
 }
 
 // oauthTSClient exchanges OAuth client credentials for an access token and
 // returns a tailscale.Client configured to use it. The token is valid for
 // one hour, which is sufficient for a single test run.
-func oauthTSClient(ctx context.Context, baseURL, clientID, clientSecret string) (*tailscale.Client, error) {
+func oauthTSClient(ctx context.Context, baseURL, clientSecret string) (*tailscale.Client, error) {
+	parts := strings.Split(clientSecret, "-")
+	if len(parts) != 4 {
+		return nil, fmt.Errorf("TS_API_CLIENT_SECRET is not valid")
+	}
+	clientID := parts[2]
 	cfg := clientcredentials.Config{
 		ClientID:     clientID,
 		ClientSecret: clientSecret,

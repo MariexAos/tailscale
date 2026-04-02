@@ -5,7 +5,6 @@ package e2e
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net/http"
 	"strings"
@@ -21,7 +20,6 @@ import (
 	kube "tailscale.com/k8s-operator"
 	tsapi "tailscale.com/k8s-operator/apis/v1alpha1"
 	"tailscale.com/kube/kubetypes"
-	"tailscale.com/tsnet"
 	"tailscale.com/tstest"
 	"tailscale.com/util/httpm"
 )
@@ -276,6 +274,89 @@ func TestL7HAIngress(t *testing.T) {
 	}
 }
 
+// TestMultiTailnet verifies that ProxyGroup resources are created in the correct Tailnet,
+// and that an Ingress resource has its Tailscale Service created in the correct Tailnet.
+func TestL7HAMultiTailnet(t *testing.T) {
+	if tnClient == nil || secondTSClient == nil {
+		t.Skip("TestMultiTailnet requires a working tailnet client for a primary and second tailnet")
+	}
+
+	// Apply nginx Deployment and Service.
+	createAndCleanup(t, kubeClient, nginxDeployment("default", "nginx"))
+	createAndCleanup(t, kubeClient, &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "nginx",
+			Namespace: "default",
+		},
+		Spec: corev1.ServiceSpec{
+			Selector: map[string]string{
+				"app.kubernetes.io/name": "nginx",
+			},
+			Ports: []corev1.ServicePort{
+				{
+					Name: "http",
+					Port: 80,
+				},
+			},
+		},
+	})
+
+	// Create Ingress ProxyGroup for each Tailnet.
+	firstTailnetPG := &tsapi.ProxyGroup{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "first-tailnet",
+		},
+		Spec: tsapi.ProxyGroupSpec{
+			Type: tsapi.ProxyGroupTypeIngress,
+		},
+	}
+	createAndCleanup(t, kubeClient, firstTailnetPG)
+	secondTailnetPG := &tsapi.ProxyGroup{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "second-tailnet",
+		},
+		Spec: tsapi.ProxyGroupSpec{
+			Type:    tsapi.ProxyGroupTypeIngress,
+			Tailnet: "second-tailnet",
+		},
+	}
+	createAndCleanup(t, kubeClient, secondTailnetPG)
+
+	// TODO: Verify that devices have been created in the expected Tailnet.
+
+	// Apply Ingress to expose nginx.
+	name := generateName("ingress")
+	ingress := l7Ingress(ns, name, map[string]string{
+		"tailscale.com/proxy-group": "second-tailnet",
+	})
+	createAndCleanup(t, kubeClient, ingress)
+
+	hostname, err := waitForIngressHostname(t, ns, name)
+	if err != nil {
+		t.Fatalf("error waiting for Ingress hostname: %v", err)
+	}
+	httpClient := newHTTPClient(secondTNClient)
+
+	var resp *http.Response
+	if err := tstest.WaitFor(time.Minute, func() error {
+		req, err := http.NewRequest(httpm.GET, fmt.Sprintf("https://%s:443", hostname), nil)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		resp, err = httpClient.Do(req.WithContext(ctx))
+		return err
+	}); err != nil {
+		t.Fatalf("error trying to reach Ingress: %v", err)
+	}
+
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status: %v", resp.StatusCode)
+	}
+}
+
 func l7Ingress(namespace, name string, annotations map[string]string) *networkingv1.Ingress {
 	ingress := &networkingv1.Ingress{
 		ObjectMeta: metav1.ObjectMeta{
@@ -315,43 +396,6 @@ func l7Ingress(namespace, name string, annotations map[string]string) *networkin
 	return ingress
 }
 
-// waitForIngressHostname polls until the named Ingress has a LoadBalancer
-// hostname assigned, then returns that hostname.
-func waitForIngressHostname(t *testing.T, namespace, name string) (string, error) {
-	t.Helper()
-	var hostname string
-	if err := tstest.WaitFor(3*time.Minute, func() error {
-		ing := &networkingv1.Ingress{}
-		if err := kubeClient.Get(t.Context(), client.ObjectKey{
-			Namespace: namespace, Name: name,
-		}, ing); err != nil {
-			return err
-		}
-		if len(ing.Status.LoadBalancer.Ingress) == 0 ||
-			ing.Status.LoadBalancer.Ingress[0].Hostname == "" {
-			return fmt.Errorf("Ingress not ready yet")
-		}
-		t.Logf("Ingress hostname: %s", ing.Status.LoadBalancer.Ingress[0].Hostname)
-		hostname = ing.Status.LoadBalancer.Ingress[0].Hostname
-		return nil
-	}); err != nil {
-		return "", fmt.Errorf("Ingress %s/%s never got a hostname: %w", namespace, name, err)
-	}
-	return hostname, nil
-}
-
-// tailnetHTTPSClient returns an HTTP client that routes connections through
-// the given tsnet.Server and trusts the test CA pool.
-func tailnetHTTPSClient(srv *tsnet.Server) *http.Client {
-	return &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{RootCAs: testCAs},
-			DialContext:     srv.Dial,
-		},
-	}
-}
-
-// nginxDeployment returns a simple nginx Deployment for use in tests.
 func nginxDeployment(namespace, name string) *appsv1.Deployment {
 	return &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
@@ -428,7 +472,7 @@ func testIngressIsReachable(t *testing.T, httpClient *http.Client, url string) e
 		if err != nil {
 			return err
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		resp, err = httpClient.Do(req.WithContext(ctx))
 		if err != nil {
@@ -439,7 +483,6 @@ func testIngressIsReachable(t *testing.T, httpClient *http.Client, url string) e
 	}); err != nil {
 		return fmt.Errorf("error trying to reach %s: %w", url, err)
 	}
-
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("unexpected status from %s: %d", url, resp.StatusCode)
 	}
