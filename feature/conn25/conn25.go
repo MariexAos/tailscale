@@ -265,7 +265,7 @@ func (e *extension) handleConnectorTransitIP(h ipnlocal.PeerAPIHandler, w http.R
 }
 
 func (e *extension) onSelfChange(selfNode tailcfg.NodeView) {
-	err := e.conn25.reconfig(selfNode)
+	err := e.conn25.reconfig(selfNode, e.host.Profiles().CurrentPrefs().AppConnector().Advertise)
 	if err != nil {
 		e.conn25.client.logf("error during Reconfig onSelfChange: %v", err)
 		return
@@ -310,8 +310,8 @@ func ipSetFromIPRanges(rs []netipx.IPRange) (*netipx.IPSet, error) {
 	return b.IPSet()
 }
 
-func (c *Conn25) reconfig(selfNode tailcfg.NodeView) error {
-	cfg, err := configFromNodeView(selfNode)
+func (c *Conn25) reconfig(selfNode tailcfg.NodeView, isEligibleConnector bool) error {
+	cfg, err := configFromNodeView(selfNode, isEligibleConnector)
 	if err != nil {
 		return err
 	}
@@ -499,7 +499,7 @@ type config struct {
 	v6MagicIPSet      netipx.IPSet
 }
 
-func configFromNodeView(n tailcfg.NodeView) (config, error) {
+func configFromNodeView(n tailcfg.NodeView, isEligibleConnector bool) (config, error) {
 	apps, err := tailcfg.UnmarshalNodeCapViewJSON[appctype.Conn25Attr](n.CapMap(), AppConnectorsExperimentalAttrName)
 	if err != nil {
 		return config{}, err
@@ -523,7 +523,7 @@ func configFromNodeView(n tailcfg.NodeView) (config, error) {
 				return config{}, err
 			}
 			mak.Set(&cfg.appNamesByDomain, fqdn, append(cfg.appNamesByDomain[fqdn], app.Name))
-			if selfMatchesTags {
+			if isEligibleConnector && selfMatchesTags {
 				cfg.selfRoutedDomains.Add(fqdn)
 			}
 		}
@@ -634,9 +634,18 @@ func (c *client) reconfig(newCfg config) error {
 	return nil
 }
 
+// isConnectorDomain returns true if the domain is expected
+// to be routed through a peer connector, but returns false
+// if the self node is a connector responsible for routing the
+// domain, and false in all other cases.
 func (c *client) isConnectorDomain(domain dnsname.FQDN) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	if c.config.selfRoutedDomains.Contains(domain) {
+		return false
+	}
+
 	appNames, ok := c.config.appNamesByDomain[domain]
 	return ok && len(appNames) > 0
 }
