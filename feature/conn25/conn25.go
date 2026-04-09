@@ -152,18 +152,20 @@ func (e *extension) installHooks(dph *datapathHandler) error {
 		return e.conn25.mapDNSResponse(bs)
 	})
 
-	resolver.FranNewDynamicResolverThing.Set(func(appName string) (string, error) {
-		if !e.conn25.isConfigured() {
-			return "", errors.New("conn25 not configured")
-		}
-		cfg := e.conn25.client.getConfig()
-		app, ok := cfg.appsByName[appName]
-		if !ok {
-			return "", errors.New("no app found for name")
-		}
-		_, urlBase := e.pickConnectorURLBase(app)
-		return urlBase + "/dns-query", nil
-	})
+	if !resolver.FranNewDynamicResolverThing.IsSet() {
+		resolver.FranNewDynamicResolverThing.Set(func(appName string) (string, error) {
+			if !e.conn25.isConfigured() {
+				return "", errors.New("conn25 not configured")
+			}
+			cfg := e.conn25.client.getConfig()
+			app, ok := cfg.appsByName[appName]
+			if !ok {
+				return "", errors.New("no app found for name")
+			}
+			_, urlBase := e.pickConnectorURLBase(app)
+			return urlBase + "/dns-query", nil
+		})
+	}
 
 	// Intercept packets from the tun device and from WireGuard
 	// to perform DNAT and SNAT.
