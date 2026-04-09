@@ -47,6 +47,9 @@ import (
 	"tailscale.com/version"
 )
 
+// TODO comment, name
+var FranNewDynamicResolverThing feature.Hook[func(string) (string, error)]
+
 // headerBytes is the number of bytes in a DNS message header.
 const headerBytes = 12
 
@@ -611,6 +614,16 @@ func (f *forwarder) send(ctx context.Context, fq *forwardQuery, rr resolverAndDe
 		defer func() {
 			f.logf("forwarder.send(%q, %d, %v, %d) from %v [%d] = %v, %v", rr.name.Addr, fq.txid, typ, len(domain), fq.src, id, len(ret), err)
 		}()
+	}
+	if rr.name.IsFranNewDynamicResolverThing {
+		fx := FranNewDynamicResolverThing.Get()
+		if fx != nil {
+			url, err := fx(rr.name.Addr)
+			if err != nil {
+				return nil, err
+			}
+			rr.name.Addr = url
+		}
 	}
 	if strings.HasPrefix(rr.name.Addr, "http://") {
 		if !buildfeatures.HasPeerAPIClient {
