@@ -1,7 +1,7 @@
 // Copyright (c) Tailscale Inc & contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-//go:build js || ((linux || darwin) && ts_debug_websockets)
+//go:build js || linux || darwin
 
 package derphttp
 
@@ -11,6 +11,7 @@ import (
 	"net"
 
 	"github.com/coder/websocket"
+	"tailscale.com/disguise"
 	"tailscale.com/net/wsconn"
 )
 
@@ -22,7 +23,7 @@ func init() {
 
 func dialWebsocket(ctx context.Context, urlStr string) (net.Conn, error) {
 	c, res, err := websocket.Dial(ctx, urlStr, &websocket.DialOptions{
-		Subprotocols: []string{"derp"},
+		Subprotocols: []string{disguise.DERPWSSubprotocol},
 	})
 	if err != nil {
 		log.Printf("websocket Dial: %v, %+v", err, res)

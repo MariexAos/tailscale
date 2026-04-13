@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"tailscale.com/derp"
+	"tailscale.com/disguise"
 )
 
 // Handler returns an http.Handler to be mounted at /derp, serving s.
@@ -22,13 +23,13 @@ func Handler(s *Server) http.Handler {
 		// well as DERP being run in tests with derphttp.Handler directly,
 		// as netcheck still assumes this replies.
 		switch r.URL.Path {
-		case "/derp/probe", "/derp/latency-check":
+		case disguise.DERPURLPath + "/probe", disguise.DERPURLPath + "/latency-check":
 			ProbeHandler(w, r)
 			return
 		}
 
 		up := strings.ToLower(r.Header.Get("Upgrade"))
-		if up != "websocket" && up != "derp" {
+		if up != "websocket" && up != strings.ToLower(disguise.DERPUpgradeHeader) {
 			if up != "" {
 				log.Printf("Weird upgrade: %q", up)
 			}
@@ -54,10 +55,11 @@ func Handler(s *Server) http.Handler {
 		if !fastStart {
 			pubKey := s.PublicKey()
 			fmt.Fprintf(conn, "HTTP/1.1 101 Switching Protocols\r\n"+
-				"Upgrade: DERP\r\n"+
+				"Upgrade: %s\r\n"+
 				"Connection: Upgrade\r\n"+
-				"Derp-Version: %v\r\n"+
-				"Derp-Public-Key: %s\r\n\r\n",
+				"Relay-Version: %v\r\n"+
+				"Relay-Public-Key: %s\r\n\r\n",
+				disguise.DERPUpgradeHeader,
 				derp.ProtocolVersion,
 				pubKey.UntypedHexString())
 		}

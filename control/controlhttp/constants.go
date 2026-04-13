@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"tailscale.com/disguise"
 	"tailscale.com/health"
 	"tailscale.com/net/dnscache"
 	"tailscale.com/net/netmon"
@@ -19,11 +20,9 @@ import (
 	"tailscale.com/types/logger"
 )
 
-const (
-	// serverUpgradePath is where the server-side HTTP handler to
-	// to do the protocol switch is located.
-	serverUpgradePath = "/ts2021"
-)
+// serverUpgradePath is where the server-side HTTP handler to
+// do the protocol switch is located.
+var serverUpgradePath = disguise.ControlUpgradePath
 
 // NoPort is a sentinel value for Dialer.HTTPSPort to indicate that HTTPS
 // should not be tried on any port. It exists primarily for some localhost

@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 	"tailscale.com/derp/derpserver"
+	"tailscale.com/disguise"
 	"tailscale.com/net/wsconn"
 )
 
@@ -25,13 +26,13 @@ func addWebSocketSupport(s *derpserver.Server, base http.Handler) http.Handler {
 		// Very early versions of Tailscale set "Upgrade: WebSocket" but didn't actually
 		// speak WebSockets (they still assumed DERP's binary framing). So to distinguish
 		// clients that actually want WebSockets, look for an explicit "derp" subprotocol.
-		if up != "websocket" || !strings.Contains(r.Header.Get("Sec-Websocket-Protocol"), "derp") {
+		if up != "websocket" || !strings.Contains(r.Header.Get("Sec-Websocket-Protocol"), disguise.DERPWSSubprotocol) {
 			base.ServeHTTP(w, r)
 			return
 		}
 
 		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-			Subprotocols:   []string{"derp"},
+			Subprotocols:   []string{disguise.DERPWSSubprotocol},
 			OriginPatterns: []string{"*"},
 			// Disable compression because we transmit WireGuard messages that
 			// are not compressible.
@@ -45,8 +46,8 @@ func addWebSocketSupport(s *derpserver.Server, base http.Handler) http.Handler {
 			return
 		}
 		defer c.Close(websocket.StatusInternalError, "closing")
-		if c.Subprotocol() != "derp" {
-			c.Close(websocket.StatusPolicyViolation, "client must speak the derp subprotocol")
+		if c.Subprotocol() != disguise.DERPWSSubprotocol {
+			c.Close(websocket.StatusPolicyViolation, "client must speak the expected subprotocol")
 			return
 		}
 		counterWebSocketAccepts.Add(1)

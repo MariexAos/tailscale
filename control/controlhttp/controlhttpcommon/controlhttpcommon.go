@@ -5,11 +5,13 @@
 // by the controlhttp client and controlhttpserver packages.
 package controlhttpcommon
 
-// UpgradeHeader is the value of the Upgrade HTTP header used to
-// indicate the Tailscale control protocol.
-const UpgradeHeaderValue = "tailscale-control-protocol"
+import "tailscale.com/disguise"
 
-// handshakeHeaderName is the HTTP request header that can
+// UpgradeHeaderValue is the value of the Upgrade HTTP header used to
+// indicate the control protocol.
+var UpgradeHeaderValue = disguise.ControlUpgradeValue
+
+// HandshakeHeaderName is the HTTP request header that can
 // optionally contain base64-encoded initial handshake
 // payload, to save an RTT.
-const HandshakeHeaderName = "X-Tailscale-Handshake"
+var HandshakeHeaderName = disguise.ControlHandshakeHdr

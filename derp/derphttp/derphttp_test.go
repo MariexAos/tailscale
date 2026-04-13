@@ -25,6 +25,7 @@ import (
 	"tailscale.com/derp"
 	"tailscale.com/derp/derphttp"
 	"tailscale.com/derp/derpserver"
+	"tailscale.com/disguise"
 	"tailscale.com/net/memnet"
 	"tailscale.com/net/netmon"
 	"tailscale.com/net/netx"
@@ -501,9 +502,9 @@ func TestProbe(t *testing.T) {
 		path string
 		want int
 	}{
-		{"/derp/probe", 200},
-		{"/derp/latency-check", 200},
-		{"/derp/sdf", http.StatusUpgradeRequired},
+		{disguise.DERPURLPath + "/probe", 200},
+		{disguise.DERPURLPath + "/latency-check", 200},
+		{disguise.DERPURLPath + "/sdf", http.StatusUpgradeRequired},
 	}
 
 	for _, tt := range tests {

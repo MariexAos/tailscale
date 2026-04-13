@@ -20,6 +20,8 @@ import (
 	"io"
 	"net"
 	"time"
+
+	"tailscale.com/disguise"
 )
 
 // MaxPacketSize is the maximum size of a packet sent over DERP.
@@ -27,9 +29,10 @@ import (
 // including its on-wire framing overhead)
 const MaxPacketSize = 64 << 10
 
-// Magic is the DERP Magic number, sent in the frameServerKey frame
-// upon initial connection.
-const Magic = "DERP🔑" // 8 bytes: 0x44 45 52 50 f0 9f 94 91
+// Magic returns the DERP magic number, sent in the FrameServerKey frame
+// upon initial connection. It is 8 bytes long and configurable via the
+// disguise package.
+var Magic = disguise.DERPMagic
 
 const (
 	NonceLen       = 24
@@ -158,13 +161,13 @@ const (
 // to indicate that they're connecting to their ideal (Region.Nodes[0]) node.
 // The HTTP header value is the name of the node they wish they were connected
 // to. This is an optional header.
-const IdealNodeHeader = "Ideal-Node"
+var IdealNodeHeader = disguise.DERPIdealNodeHeader
 
 // FastStartHeader is the header (with value "1") that signals to the HTTP
 // server that the DERP HTTP client does not want the HTTP 101 response
 // headers and it will begin writing & reading the DERP protocol immediately
 // following its HTTP request.
-const FastStartHeader = "Derp-Fast-Start"
+var FastStartHeader = disguise.DERPFastStartHeader
 
 var bin = binary.BigEndian
 
