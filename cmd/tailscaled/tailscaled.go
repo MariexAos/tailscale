@@ -52,6 +52,7 @@ import (
 	"tailscale.com/paths"
 	"tailscale.com/safesocket"
 	"tailscale.com/syncs"
+	"tailscale.com/tailnetupdate"
 	"tailscale.com/tsd"
 	"tailscale.com/types/flagtype"
 	"tailscale.com/types/key"
@@ -128,6 +129,7 @@ var args struct {
 	httpProxyAddr       string // listen address for HTTP proxy server
 	disableLogs         bool
 	hardwareAttestation boolFlag
+	tailnetUpdateFeed   string // JSON manifest URL for self-update; empty disables
 }
 
 var (
@@ -208,6 +210,7 @@ func main() {
 	flag.BoolVar(&printVersion, "version", false, "print version information and exit")
 	flag.BoolVar(&args.disableLogs, "no-logs-no-support", false, "disable log uploads; this also disables any technical support")
 	flag.StringVar(&args.confFile, "config", "", "path to config file, or 'vm:user-data' to use the VM's user-data (EC2)")
+	flag.StringVar(&args.tailnetUpdateFeed, "tailnet-update-feed", os.Getenv("TAILNET_UPDATE_FEED"), "HTTPS URL of JSON manifest for self-update; empty disables")
 	if buildfeatures.HasTPM {
 		flag.Var(&args.hardwareAttestation, "hardware-attestation", `use hardware-backed keys to bind node identity to this device when supported
 by the OS and hardware. Uses TPM 2.0 on Linux and Windows; SecureEnclave on
@@ -400,6 +403,15 @@ var debugMux *http.ServeMux
 
 func run() (err error) {
 	var logf logger.Logf = log.Printf
+
+	// Self-update poller (tailnet fork): harmless no-op when feed URL is empty.
+	if args.tailnetUpdateFeed != "" {
+		go tailnetupdate.Run(context.Background(), tailnetupdate.Config{
+			FeedURL:        args.tailnetUpdateFeed,
+			CurrentVersion: version.Short(),
+			Logf:           logf,
+		})
+	}
 
 	// Install an event bus as early as possible, so that it's
 	// available universally when setting up everything else.
