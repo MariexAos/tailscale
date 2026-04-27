@@ -1,10 +1,13 @@
 // Copyright (c) Tailscale Inc & contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Package disguise provides configurable protocol identifiers for DERP
-// and control plane connections. All exported variables can be overridden
-// at build time via -ldflags -X.
-package disguise
+// Package wireproto holds the configurable wire-protocol identifiers
+// (DERP framing, Noise upgrade path, HTTP headers, WebSocket subprotocol)
+// used by the DERP relay and the TS2021 control connection. Values can
+// be overridden at build time via -ldflags -X or at runtime via the
+// matching environment variable so the same source tree can be deployed
+// with different on-the-wire signatures per tenant.
+package wireproto
 
 import "os"
 
@@ -17,10 +20,10 @@ func envOr(key, def string) string {
 
 func init() {
 	if len(DERPMagic) != 8 {
-		panic("disguise: DERPMagic must be exactly 8 bytes")
+		panic("wireproto: DERPMagic must be exactly 8 bytes")
 	}
 	if len(EarlyPayloadMagic) != 5 {
-		panic("disguise: EarlyPayloadMagic must be exactly 5 bytes")
+		panic("wireproto: EarlyPayloadMagic must be exactly 5 bytes")
 	}
 }
 

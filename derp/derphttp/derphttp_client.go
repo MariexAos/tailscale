@@ -30,7 +30,7 @@ import (
 
 	"go4.org/mem"
 	"tailscale.com/derp"
-	"tailscale.com/disguise"
+	"tailscale.com/wireproto"
 	"tailscale.com/derp/derpconst"
 	"tailscale.com/envknob"
 	"tailscale.com/feature"
@@ -265,7 +265,7 @@ func (c *Client) useHTTPS() bool {
 		return false
 	}
 	// When running behind an HTTP reverse proxy, DERP must use plain HTTP.
-	if disguise.DERPUseWebSocket {
+	if wireproto.DERPUseWebSocket {
 		return false
 	}
 
@@ -285,7 +285,7 @@ func (c *Client) urlString(node *tailcfg.DERPNode) string {
 		return c.url.String()
 	}
 	proto := "https"
-	if debugUseDERPHTTP() || disguise.DERPUseWebSocket {
+	if debugUseDERPHTTP() || wireproto.DERPUseWebSocket {
 		proto = "http"
 	}
 	host := node.HostName
@@ -298,7 +298,7 @@ func (c *Client) urlString(node *tailcfg.DERPNode) string {
 			host = fmt.Sprintf("%s:%d", node.HostName, port)
 		}
 	}
-	return fmt.Sprintf("%s://%s%s", proto, host, disguise.DERPURLPath)
+	return fmt.Sprintf("%s://%s%s", proto, host, wireproto.DERPURLPath)
 }
 
 // AddressFamilySelector decides whether IPv6 is preferred for
@@ -338,7 +338,7 @@ func useWebsockets() bool {
 		return true
 	}
 	if dialWebsocketFunc != nil {
-		if disguise.DERPUseWebSocket {
+		if wireproto.DERPUseWebSocket {
 			return true
 		}
 		return envknob.Bool("TS_DEBUG_DERP_WS_CLIENT")
@@ -518,7 +518,7 @@ func (c *Client) connect(ctx context.Context, caller string) (client *derp.Clien
 	if err != nil {
 		return nil, 0, err
 	}
-	req.Header.Set("Upgrade", disguise.DERPUpgradeHeader)
+	req.Header.Set("Upgrade", wireproto.DERPUpgradeHeader)
 	req.Header.Set("Connection", "Upgrade")
 	if !idealNodeInRegion && reg != nil {
 		// This is purely informative for now (2024-07-06) for stats:

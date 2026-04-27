@@ -23,6 +23,7 @@ import (
 
 	miekdns "github.com/miekg/dns"
 	dns "golang.org/x/net/dns/dnsmessage"
+	"tailscale.com/brand"
 	"tailscale.com/health"
 	"tailscale.com/net/netaddr"
 	"tailscale.com/net/netmon"
@@ -254,7 +255,7 @@ func TestRoutesRequireNoCustomResolvers(t *testing.T) {
 	}{
 		{"noRoutes", Config{Routes: map[dnsname.FQDN][]*dnstype.Resolver{}}, true},
 		{"onlyDefault", Config{Routes: map[dnsname.FQDN][]*dnstype.Resolver{
-			"ts.net.": {
+			dnsname.FQDN(brand.DNSSuffix + "."): {
 				{},
 			},
 		}}, true},
@@ -264,7 +265,7 @@ func TestRoutesRequireNoCustomResolvers(t *testing.T) {
 			},
 		}}, false},
 		{"defaultAndOneOther", Config{Routes: map[dnsname.FQDN][]*dnstype.Resolver{
-			"ts.net.": {
+			dnsname.FQDN(brand.DNSSuffix + "."): {
 				{},
 			},
 			"example.com.": {
@@ -401,11 +402,10 @@ func TestResolveLocal(t *testing.T) {
 		// Without any suffix domain:
 		{"via_form3_hex_bare", dnsname.FQDN("1-2-3-4-via-0xff."), dns.TypeAAAA, netip.MustParseAddr("fd7a:115c:a1e0:b1a:0:ff:1.2.3.4"), dns.RCodeSuccess},
 		{"via_form3_dec_bare", dnsname.FQDN("1-2-3-4-via-1."), dns.TypeAAAA, netip.MustParseAddr("fd7a:115c:a1e0:b1a:0:1:1.2.3.4"), dns.RCodeSuccess},
-		// With a Tailscale domain:
-		{"via_form3_dec_ts.net", dnsname.FQDN("1-2-3-4-via-1.foo.ts.net."), dns.TypeAAAA, netip.MustParseAddr("fd7a:115c:a1e0:b1a:0:1:1.2.3.4"), dns.RCodeSuccess},
-		{"via_form3_dec_tailscale.net", dnsname.FQDN("1-2-3-4-via-1.foo.tailscale.net."), dns.TypeAAAA, netip.MustParseAddr("fd7a:115c:a1e0:b1a:0:1:1.2.3.4"), dns.RCodeSuccess},
-		// Non-Tailscale domain suffixes aren't allowed for now: (the allowed
-		// suffixes are currently hard-coded and not plumbed via the netmap)
+		// With the configured tailnet base domain:
+		{"via_form3_dec_brand_suffix", dnsname.FQDN("1-2-3-4-via-1.foo." + brand.DNSSuffix + "."), dns.TypeAAAA, netip.MustParseAddr("fd7a:115c:a1e0:b1a:0:1:1.2.3.4"), dns.RCodeSuccess},
+		// Non-tailnet domain suffixes aren't allowed for now: (the allowed
+		// suffixes are currently hard-coded to brand.DNSSuffix)
 		{"via_form3_dec_example.com", dnsname.FQDN("1-2-3-4-via-1.example.com."), dns.TypeAAAA, netip.Addr{}, dns.RCodeRefused},
 		{"via_form3_dec_examplets.net", dnsname.FQDN("1-2-3-4-via-1.examplets.net."), dns.TypeAAAA, netip.Addr{}, dns.RCodeRefused},
 

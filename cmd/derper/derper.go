@@ -41,7 +41,7 @@ import (
 	"golang.org/x/time/rate"
 	"tailscale.com/atomicfile"
 	"tailscale.com/derp/derpserver"
-	"tailscale.com/disguise"
+	"tailscale.com/wireproto"
 	"tailscale.com/metrics"
 	"tailscale.com/net/ktimeout"
 	"tailscale.com/net/stunserver"
@@ -256,17 +256,17 @@ func main() {
 	if *runDERP {
 		derpHandler := derpserver.Handler(s)
 		derpHandler = addWebSocketSupport(s, derpHandler)
-		mux.Handle(disguise.DERPURLPath, derpHandler)
+		mux.Handle(wireproto.DERPURLPath, derpHandler)
 	} else {
-		mux.Handle(disguise.DERPURLPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mux.Handle(wireproto.DERPURLPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "relay server disabled", http.StatusNotFound)
 		}))
 	}
 
 	// These two endpoints are the same. Different versions of the clients
 	// have assumes different paths over time so we support both.
-	mux.HandleFunc(disguise.DERPURLPath+"/probe", derpserver.ProbeHandler)
-	mux.HandleFunc(disguise.DERPURLPath+"/latency-check", derpserver.ProbeHandler)
+	mux.HandleFunc(wireproto.DERPURLPath+"/probe", derpserver.ProbeHandler)
+	mux.HandleFunc(wireproto.DERPURLPath+"/latency-check", derpserver.ProbeHandler)
 
 	go refreshBootstrapDNSLoop()
 	mux.HandleFunc("/bootstrap-dns", tsweb.BrowserHeaderHandlerFunc(handleBootstrapDNS))

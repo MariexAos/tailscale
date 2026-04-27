@@ -90,7 +90,10 @@ func init() {
 	}
 }
 
-const serviceName = "Tailscale"
+// serviceName is the Windows Service registration name. Default is the
+// upstream value; production builds override via
+// -ldflags "-X main.serviceName=...".
+var serviceName = "Tailscale"
 
 // Application-defined command codes between 128 and 255
 // See https://web.archive.org/web/20221007222822/https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-controlservice

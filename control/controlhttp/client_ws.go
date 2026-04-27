@@ -20,7 +20,7 @@ import (
 )
 
 // dialURLWebSocket establishes a control protocol connection over WebSocket.
-// This is used when disguise.ControlUseWebSocket is true, typically when
+// This is used when wireproto.ControlUseWebSocket is true, typically when
 // behind an HTTP reverse proxy (e.g. APISIX) that cannot transparently
 // proxy HTTP Upgrade+Hijack but can proxy standard WebSocket connections.
 func (a *Dialer) dialURLWebSocket(ctx context.Context, u *url.URL, _ netip.Addr, _ string) (*ClientConn, error) {

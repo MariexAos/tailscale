@@ -23,6 +23,7 @@ import (
 	"time"
 
 	dns "golang.org/x/net/dns/dnsmessage"
+	"tailscale.com/brand"
 	"tailscale.com/control/controlknobs"
 	"tailscale.com/envknob"
 	"tailscale.com/feature"
@@ -193,9 +194,10 @@ func WriteRoutes(w *bufio.Writer, routes map[dnsname.FQDN][]*dnstype.Resolver) {
 // upstream DNS resolver.
 func (c *Config) RoutesRequireNoCustomResolvers() bool {
 	for route, resolvers := range c.Routes {
-		if route.WithoutTrailingDot() == "ts.net" {
-			// Ignore the "ts.net" route here. It always specifies the corp resolvers but
-			// its presence is not an issue, as ts.net will be a search domain.
+		if route.WithoutTrailingDot() == brand.DNSSuffix {
+			// Ignore the tailnet base-domain route here. It always specifies the
+			// corp resolvers but its presence is not an issue, as it will be a
+			// search domain.
 			continue
 		}
 		if len(resolvers) != 0 {
@@ -782,7 +784,7 @@ func (r *Resolver) resolveViaDomain(domain dnsname.FQDN, typ dns.Type) (netip.Ad
 		// Format number 3: "192-168-1-2-via-7" or "192-168-1-2-via-7.foo.ts.net."
 		// Third time's a charm. The earlier two formats follow after this block.
 		firstLabel, domain, _ := strings.Cut(fqdn, ".") // "192-168-1-2-via-7"
-		if !(domain == "" || dnsname.HasSuffix(domain, "ts.net") || dnsname.HasSuffix(domain, "tailscale.net")) {
+		if !(domain == "" || dnsname.HasSuffix(domain, brand.DNSSuffix)) {
 			return netip.Addr{}, false
 		}
 		v4hyphens, suffix, ok := strings.Cut(firstLabel, "-via-")

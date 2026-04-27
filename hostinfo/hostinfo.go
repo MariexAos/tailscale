@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"go4.org/mem"
+	"tailscale.com/brand"
 	"tailscale.com/envknob"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/lazy"
@@ -130,10 +131,10 @@ func GetOSVersion() string {
 }
 
 func appTypeCached() string {
-	if v, ok := appType.Load().(string); ok {
+	if v, ok := appType.Load().(string); ok && v != "" {
 		return v
 	}
-	return ""
+	return brand.HostinfoApp
 }
 
 func packageTypeCached() string {

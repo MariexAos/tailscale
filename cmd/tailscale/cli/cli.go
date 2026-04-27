@@ -221,8 +221,13 @@ var (
 	_ func() *ffcli.Command
 )
 
+// progName is the CLI program name shown in usage strings and error
+// messages. Default is the upstream value; production builds override
+// this via -ldflags "-X tailscale.com/cmd/tailscale/cli.progName=...".
+var progName = "tailscale"
+
 func newRootCmd() *ffcli.Command {
-	rootfs := newFlagSet("tailscale")
+	rootfs := newFlagSet(progName)
 	rootfs.Func("socket", "path to tailscaled socket", func(s string) error {
 		localClient.Socket = s
 		localClient.UseSocketOnly = true
@@ -233,8 +238,8 @@ func newRootCmd() *ffcli.Command {
 
 	var rootCmd *ffcli.Command
 	rootCmd = &ffcli.Command{
-		Name:       "tailscale",
-		ShortUsage: "tailscale [flags] <subcommand> [command flags]",
+		Name:       progName,
+		ShortUsage: progName + " [flags] <subcommand> [command flags]",
 		ShortHelp:  "The easiest, most secure way to use WireGuard.",
 		LongHelp: strings.TrimSpace(`
 For help on subcommands, add --help after: "tailscale status --help".
@@ -285,7 +290,7 @@ change in the future.
 				return printJSONDocs(rootCmd)
 			}
 			if len(args) > 0 {
-				return fmt.Errorf("tailscale: unknown subcommand: %s", args[0])
+				return fmt.Errorf("%s: unknown subcommand: %s", progName, args[0])
 			}
 			return flag.ErrHelp
 		},

@@ -11,7 +11,7 @@ import (
 	"net"
 
 	"github.com/coder/websocket"
-	"tailscale.com/disguise"
+	"tailscale.com/wireproto"
 	"tailscale.com/net/wsconn"
 )
 
@@ -23,7 +23,7 @@ func init() {
 
 func dialWebsocket(ctx context.Context, urlStr string) (net.Conn, error) {
 	c, res, err := websocket.Dial(ctx, urlStr, &websocket.DialOptions{
-		Subprotocols: []string{disguise.DERPWSSubprotocol},
+		Subprotocols: []string{wireproto.DERPWSSubprotocol},
 	})
 	if err != nil {
 		log.Printf("websocket Dial: %v, %+v", err, res)

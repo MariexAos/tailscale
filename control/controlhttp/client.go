@@ -38,7 +38,7 @@ import (
 
 	"tailscale.com/control/controlbase"
 	"tailscale.com/control/controlhttp/controlhttpcommon"
-	"tailscale.com/disguise"
+	"tailscale.com/wireproto"
 	"tailscale.com/envknob"
 	"tailscale.com/feature"
 	"tailscale.com/feature/buildfeatures"
@@ -345,7 +345,7 @@ func (a *Dialer) dialHostOpt(ctx context.Context, optAddr netip.Addr, optACEHost
 // If optAddr is valid, then no DNS is used and the connection will be made to the
 // provided address.
 func (a *Dialer) dialURL(ctx context.Context, u *url.URL, optAddr netip.Addr, optACEHost string) (*ClientConn, error) {
-	if disguise.ControlUseWebSocket {
+	if wireproto.ControlUseWebSocket {
 		return a.dialURLWebSocket(ctx, u, optAddr, optACEHost)
 	}
 	init, cont, err := controlbase.ClientDeferred(a.MachineKey, a.ControlKey, a.ProtocolVersion)

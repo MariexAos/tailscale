@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"tailscale.com/disguise"
+	"tailscale.com/wireproto"
 	"tailscale.com/health"
 	"tailscale.com/net/dnscache"
 	"tailscale.com/net/netmon"
@@ -22,7 +22,7 @@ import (
 
 // serverUpgradePath is where the server-side HTTP handler to
 // do the protocol switch is located.
-var serverUpgradePath = disguise.ControlUpgradePath
+var serverUpgradePath = wireproto.ControlUpgradePath
 
 // NoPort is a sentinel value for Dialer.HTTPSPort to indicate that HTTPS
 // should not be tried on any port. It exists primarily for some localhost
