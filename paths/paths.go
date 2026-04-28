@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"tailscale.com/brand"
 	"tailscale.com/syncs"
 	"tailscale.com/version/distro"
 )
@@ -21,12 +22,16 @@ var AppSharedDir syncs.AtomicValue[string]
 
 // DefaultTailscaledSocket returns the path to the tailscaled Unix socket
 // or the empty string if there's no reasonable default.
+//
+// macOS / Linux 平台默认值由 brand 包的 `DarwinSocketPath` / `UnixSocketPath`
+// 提供，作为 GUI / packaging / CLI / daemon 的单一真相。Windows / 发行版
+// 特殊路径仍走原 fallback。
 func DefaultTailscaledSocket() string {
 	if runtime.GOOS == "windows" {
-		return `\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled`
+		return brand.WinPipePath
 	}
 	if runtime.GOOS == "darwin" {
-		return "/var/run/tailscaled.socket"
+		return brand.DarwinSocketPath
 	}
 	if runtime.GOOS == "plan9" {
 		return "/srv/tailscaled.sock"
@@ -43,10 +48,7 @@ func DefaultTailscaledSocket() string {
 	case distro.QNAP:
 		return "/tmp/tailscale/tailscaled.sock"
 	}
-	if fi, err := os.Stat("/var/run"); err == nil && fi.IsDir() {
-		return "/var/run/tailscale/tailscaled.sock"
-	}
-	return "tailscaled.sock"
+	return brand.UnixSocketPath
 }
 
 // Overridden in init by OS-specific files.

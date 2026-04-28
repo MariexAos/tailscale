@@ -34,9 +34,12 @@ var (
 // the GUI, scripts, and packaging agree.
 var (
 	UnixSocketPath   = "/var/run/purr/purrd.sock"
-	DarwinSocketPath = "/var/run/purr/purrd.sock"
+	// macOS 走平台原生约定：app data 在 /Library/Application Support/Purr/，
+	// 与 desktop client (`MacosServiceInstaller::DEFAULT_SOCKET`) 与
+	// `local_api_http::default_socket_path()` 单一对齐。
+	DarwinSocketPath = "/Library/Application Support/Purr/run/purrd.sock"
 	LinuxStateFile   = "/var/lib/purr/purrd.state"
-	DarwinStateFile  = "/Library/Purr/purrd.state"
+	DarwinStateFile  = "/Library/Application Support/Purr/purrd.state"
 	WinPipePath      = `\\.\pipe\purr-purrd`
 )
 
