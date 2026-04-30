@@ -1529,7 +1529,13 @@ func (rs *reportState) runProbe(ctx context.Context, dm *tailcfg.DERPMap, probe 
 
 	addr, ok := c.nodeAddrPort(ctx, node, node.STUNPort, probe.proto)
 	if !ok {
-		c.logf("netcheck.runProbe: named node %q has no %v address", probe.node, probe.proto)
+		// 区分两种 false：STUN 被显式关掉 vs 节点真没填 IP，避免私有部署
+		// 误导日志刷屏（之前两种情况都报 "has no v4 address"）。
+		if node.STUNPort < 0 {
+			c.vlogf("netcheck.runProbe: node %q STUN disabled, skipping %v probe", probe.node, probe.proto)
+		} else {
+			c.logf("netcheck.runProbe: named node %q has no %v address", probe.node, probe.proto)
+		}
 		return
 	}
 

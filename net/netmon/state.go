@@ -29,8 +29,10 @@ import (
 var forceAllIPv6Endpoints = envknob.RegisterBool("TS_DEBUG_FORCE_ALL_IPV6_ENDPOINTS")
 
 // LoginEndpointForProxyDetermination is the URL used for testing
-// which HTTP proxy the system should use.
-var LoginEndpointForProxyDetermination = "https://controlplane.tailscale.com/"
+// which HTTP proxy the system should use. purrmesh 不需要走 corporate
+// HTTP proxy，置空以禁用探测，避免对 controlplane.tailscale.com 的回落。
+// 调用方在使用前会判空。
+var LoginEndpointForProxyDetermination = ""
 
 func isUp(nif *net.Interface) bool       { return nif.Flags&net.FlagUp != 0 }
 func isLoopback(nif *net.Interface) bool { return nif.Flags&net.FlagLoopback != 0 }
@@ -545,7 +547,7 @@ func getState(optTSInterfaceName string) (*State, error) {
 		}
 	}
 
-	if buildfeatures.HasUseProxy && s.AnyInterfaceUp() {
+	if buildfeatures.HasUseProxy && s.AnyInterfaceUp() && LoginEndpointForProxyDetermination != "" {
 		req, err := http.NewRequest("GET", LoginEndpointForProxyDetermination, nil)
 		if err != nil {
 			return nil, err

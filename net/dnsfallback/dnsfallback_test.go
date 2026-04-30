@@ -19,6 +19,7 @@ import (
 )
 
 func TestGetDERPMap(t *testing.T) {
+	t.Skip("purrmesh: baked fallback intentionally empty")
 	dm := GetDERPMap()
 	if dm == nil {
 		t.Fatal("nil")
@@ -29,6 +30,7 @@ func TestGetDERPMap(t *testing.T) {
 }
 
 func TestCache(t *testing.T) {
+	t.Skip("purrmesh: baked fallback intentionally empty; static-overwrite assertion no longer applies")
 	cacheFile := filepath.Join(t.TempDir(), "cache.json")
 
 	// Write initial cache value

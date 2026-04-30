@@ -37,8 +37,13 @@ import (
 
 // DefaultControlURL is the URL base of the control plane
 // ("coordination server") for use when no explicit one is configured.
-// The default control plane is the hosted version run by Tailscale.com.
-const DefaultControlURL = "https://controlplane.tailscale.com"
+//
+// purrmesh 私有部署：不预置任何上游控制面，必须由用户在 wizard 中显式配置
+// purrhub 地址。这里用 RFC 2606 保留 TLD `.invalid` 作 sentinel：
+//   - daemon 启动期 controlclient.New 仍能拿到非空 URL，不会立刻失败；
+//   - 任何真实请求会在 DNS 阶段直接失败，绝不会泄漏到 controlplane.tailscale.com；
+//   - 用户跑 `purr up --login-server=https://your-purrhub` 后 prefs 覆盖生效。
+const DefaultControlURL = "https://control.invalid"
 
 var (
 	// ErrExitNodeIDAlreadySet is returned from (*Prefs).SetExitNodeIP when the

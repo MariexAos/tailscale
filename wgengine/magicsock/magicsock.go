@@ -889,12 +889,20 @@ func (c *Conn) updateEndpoints(why string) {
 	}()
 	c.dlogf("[v1] magicsock: starting endpoint update (%s)", why)
 	if c.noV4Send.Load() && runtime.GOOS != "js" && !c.onlyTCP443.Load() && !hostinfo.IsInVM86() {
-		c.mu.Lock()
-		closed := c.closed
-		c.mu.Unlock()
-		if !closed {
-			c.logf("magicsock: last netcheck reported send error. Rebinding.")
-			c.Rebind()
+		// purrmesh：私有部署中常常 DERP 节点不暴露 STUN（stun_listen_addr 空串），
+		// netcheck 没法 probe UDP，IPv4CanSend 永远停在默认 false → 这里看到
+		// noV4Send=true 是结构性误报，每 28s 一次的 rebind 会让数据连接周期性
+		// 抖动。判断当前 DERPMap 里是否真的有任何节点带 STUN：没有就跳过 rebind。
+		if !derpMapHasAnySTUN(c.derpMapAtomic.Load()) {
+			c.dlogf("[v1] magicsock: noV4Send=true but no STUN-capable DERP node; skipping rebind")
+		} else {
+			c.mu.Lock()
+			closed := c.closed
+			c.mu.Unlock()
+			if !closed {
+				c.logf("magicsock: last netcheck reported send error. Rebinding.")
+				c.Rebind()
+			}
 		}
 	}
 
@@ -3836,6 +3844,29 @@ func (c *Conn) getPinger() *ping.Pinger {
 	return c.wgPinger.Get(func() *ping.Pinger {
 		return ping.New(c.connCtx, c.dlogf, netns.Listener(c.logf, c.netMon))
 	})
+}
+
+// derpMapHasAnySTUN reports whether any node in dm has STUN configured
+// (STUNPort >= 0; negative means disabled). Used to distinguish "structurally
+// no STUN" (e.g. self-hosted control planes that don't expose STUN) from
+// "STUN broken" (worth rebinding for). In the no-STUN case, netcheck's UDP
+// probe is impossible and Report.IPv4CanSend stays false by default — that
+// signal alone should not drive Rebind.
+func derpMapHasAnySTUN(dm *tailcfg.DERPMap) bool {
+	if dm == nil {
+		return false
+	}
+	for _, region := range dm.Regions {
+		if region == nil {
+			continue
+		}
+		for _, n := range region.Nodes {
+			if n != nil && n.STUNPort >= 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // DebugPickNewDERP picks a new DERP random home temporarily (even if just for
