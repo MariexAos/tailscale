@@ -40,7 +40,12 @@ var (
 	DarwinSocketPath = "/Library/Application Support/Purr/run/purrd.sock"
 	LinuxStateFile   = "/var/lib/purr/purrd.state"
 	DarwinStateFile  = "/Library/Application Support/Purr/purrd.state"
-	WinPipePath      = `\\.\pipe\purr-purrd`
+	// ProtectedPrefix\Administrators\ 前缀 = Win32 内核 ACL：只允许
+	// Administrators/LocalSystem *创建* 同名 pipe，防低权限进程伪造 daemon
+	// 端点欺骗 GUI（同 tailscale 上游约定）。pipe 自身的 connect 权限由
+	// safesocket/pipe_windows.go 里的 SDDL 控制（BU+SY 读写），普通用户
+	// GUI 仍可连，敏感 RPC 由 ipnauth.Actor 凭 client token 鉴权。
+	WinPipePath = `\\.\pipe\ProtectedPrefix\Administrators\Purr\purrd`
 )
 
 // System integration identifiers used by installer resource files
